@@ -1,0 +1,61 @@
+---
+# ── Secret Server Connector ───────────────────────────────────────────────────
+ss_provider: delinea                    # delinea | cyberark | hashicorp | mock
+secret_server_base_url: "https://centroid.secretservercloud.com"
+
+# ── Token Lifecycle ───────────────────────────────────────────────────────────
+ss_auth_mode: refresh_token             # refresh_token | credential_reauth
+ss_token_expiry_seconds: 1200           # 20 minutes — match SS admin config
+# ss_username and ss_password injected by AWX machine credential — never set here
+
+# ── State Store ───────────────────────────────────────────────────────────────
+state_store:
+  source:     ss_current                # ss_current | ss_secondary | vault | redis | gpg_file
+  mechanism:  field                     # field | history | secret | kv
+  field_name: staging_password          # custom field name on SS secret
+
+# ── Password Generator ────────────────────────────────────────────────────────
+password_generator_engine: random       # random | diceware | human_provided | policy_derived
+
+# ── Password Policy (global default — override in group_config) ───────────────
+password_policy:
+  min_length:       14
+  max_length:       32
+  require_upper:    true
+  require_lower:    true
+  require_digit:    true
+  require_special:  true
+  excluded_chars:   ""'\\` "
+  max_retries:      3
+
+# ── Parallel Execution ────────────────────────────────────────────────────────
+parallel:
+  fork_count: 5
+  apply:
+    enabled: true
+  post:
+    enabled:           true
+    datasource_update: true
+    autoconfig:        false            # conservative global default
+    server_bounce:     true
+
+# ── Notification ──────────────────────────────────────────────────────────────
+notification_strategy: email            # email | slack | webhook | none
+notification:
+  trigger: run                          # run | group | item | none
+  recipients: []                        # set per group or globally
+  on:
+    success: false
+    failure: true
+    drift:   true
+
+# ── Drift Report ──────────────────────────────────────────────────────────────
+report_output_path: "/tmp/rotation_reports"
+
+# ── Valid state store combinations (used by startup guard) ────────────────────
+valid_state_store_combinations:
+  ss_current:   [field, history]
+  ss_secondary: [secret]
+  vault:        [kv]
+  redis:        [kv]
+  gpg_file:     [kv]

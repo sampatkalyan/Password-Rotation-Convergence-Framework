@@ -1,0 +1,40 @@
+---
+Cen_NonProd_APP_config:
+  state_store:
+    source:    ss_current
+    mechanism: field
+    field_name: staging_password
+  notification:
+    trigger: run
+    recipients:
+      - ops@example.com
+  password_policy:
+    min_length: 14
+    max_length: 30
+    require_upper: true
+    require_lower: true
+    require_digit: true
+    require_special: true
+    excluded_chars: ""'\\` "
+    max_retries: 3
+    generator_engine: random
+  parallel:
+    fork_count: 3
+    apply:
+      enabled: false
+    post:
+      autoconfig: false
+  users:
+    - secret_name: APP_oracle
+      secret_id:   201
+      username:    APPS
+      type:        apps
+      source_secrets:
+        system_password:
+          secret_name: APP_system
+          secret_id:   202
+          field:       password
+        weblogic_admin_password:
+          secret_name: APP_weblogic_admin
+          secret_id:   203
+          field:       password

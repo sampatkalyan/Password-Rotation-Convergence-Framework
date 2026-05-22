@@ -1,0 +1,31 @@
+---
+Cen_NonProd_DB_config:
+  state_store:
+    source:    ss_current
+    mechanism: field
+    field_name: staging_password
+  password_policy:
+    min_length: 16
+    max_length: 30
+    require_upper: true
+    require_lower: true
+    require_digit: true
+    require_special: false
+    excluded_chars: "@/"'\\` "
+    max_retries: 3
+    generator_engine: policy_derived
+  parallel:
+    fork_count: 2
+    apply:
+      enabled: true
+    post:
+      server_bounce: false
+  users:
+    - secret_name: DB_apps
+      secret_id:   301
+      username:    APPS
+      type:        db
+    - secret_name: DB_sysadmin
+      secret_id:   302
+      username:    SYSADMIN
+      type:        db

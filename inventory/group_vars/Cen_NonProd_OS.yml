@@ -1,0 +1,26 @@
+---
+Cen_NonProd_OS_config:
+  state_store:
+    source:    ss_current
+    mechanism: field
+  password_policy:
+    min_length: 14
+    max_length: 32
+    require_upper: true
+    require_lower: true
+    require_digit: true
+    require_special: true
+    excluded_chars: ""'\\` "
+    max_retries: 3
+    generator_engine: random
+  parallel:
+    fork_count: 5
+    apply:
+      enabled: true
+    post:
+      server_bounce: true
+  users:
+    - secret_name: OS_oracle
+      secret_id:   401
+      username:    oracle
+      type:        os
