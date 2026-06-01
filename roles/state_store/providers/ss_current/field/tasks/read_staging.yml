@@ -1,0 +1,17 @@
+---
+# Read staging password from the custom field on the primary SS secret.
+# Returns null if no staging password exists (fresh run).
+
+- name: Fetch staging field from SS
+  include_tasks: >-
+    ../../../../ss_connector/providers/{{ ss_provider }}/tasks/get_field.yml
+  vars:
+    _secret_id:  "{{ rotation_context.secret_id }}"
+    _field_name: "{{ rotation_context.state_field_name }}"
+
+- name: Update rotation_context with staging password
+  set_fact:
+    rotation_context: "{{ rotation_context | combine({
+      'staging_password': ss_field_value if ss_field_value | length > 0 else None
+    }) }}"
+  no_log: true

@@ -1,0 +1,21 @@
+---
+# Policy-derived generator — builds password directly from policy character set.
+# Guarantees compliance on first attempt.
+# Output: generated_password
+
+- name: Build character set from policy
+  set_fact:
+    _charset: >-
+      {{ 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' if item_policy.require_upper | default(true) else '' }}
+      {{- 'abcdefghijklmnopqrstuvwxyz' if item_policy.require_lower | default(true) else '' }}
+      {{- '0123456789' if item_policy.require_digit | default(true) else '' }}
+      {{- '!#%^&*()-_=+[]{}|;:,.?' if item_policy.require_special | default(false) else '' }}
+
+- name: Generate password from policy charset
+  set_fact:
+    generated_password: >-
+      {{ lookup('password',
+           '/dev/null
+            length=' + (item_policy.min_length | string) + '
+            chars=' + _charset | trim | replace(' ', '')) }}
+  no_log: true

@@ -1,0 +1,30 @@
+---
+# Clear the staging field after successful promote.
+
+- name: Clear staging field
+  include_tasks: >-
+    ../../../../ss_connector/providers/{{ ss_provider }}/tasks/set_field.yml
+  vars:
+    _secret_id:   "{{ rotation_context.secret_id }}"
+    _field_name:  "{{ rotation_context.state_field_name }}"
+    _field_value: ""
+
+- name: Log clear result
+  debug:
+    msg: >-
+      Staging field cleared for secret {{ rotation_context.secret_name }}.
+      Rotation complete.
+  when: ss_field_set_success | bool
+
+# ── LOCKING NOTE ──────────────────────────────────────────────────────────────
+# TODO: After clearing staging field, check in the secret to release the lock.
+#
+#   - name: Check in secret to release rotation lock
+#     uri:
+#       url: "{{ secret_server_base_url }}/api/v1/secrets/{{ rotation_context.secret_id }}/check-in"
+#       method: POST
+#       headers:
+#         Authorization: "Bearer {{ ss_token }}"
+#       status_code: [200]
+#     delegate_to: localhost
+#     failed_when: false

@@ -1,0 +1,34 @@
+---
+# Refresh access token using refresh token (primary path).
+# Falls back to credential re-auth if refresh token is expired.
+
+- name: Refresh access token
+  uri:
+    url: "{{ secret_server_base_url }}/oauth2/token"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      grant_type:    refresh_token
+      refresh_token: "{{ ss_refresh_token }}"
+    status_code: [200, 401]
+    validate_certs: true
+  register: _refresh_response
+  delegate_to: localhost
+  no_log: true
+
+- name: Fall back to credential re-auth if refresh token expired
+  include_tasks: _reauth.yml
+  when: _refresh_response.status == 401
+
+- name: Update token and acquisition time
+  set_fact:
+    ss_token: >-
+      {{ _refresh_response.json.access_token
+         if _refresh_response.status == 200
+         else ss_token }}
+    ss_refresh_token: >-
+      {{ _refresh_response.json.refresh_token
+         | default(ss_refresh_token) }}
+    ss_token_acquired_at: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
+  no_log: true
+  when: _refresh_response.status == 200

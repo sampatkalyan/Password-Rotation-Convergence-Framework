@@ -1,0 +1,28 @@
+---
+- name: Build summary counts
+  set_fact:
+    _summary:
+      total:     "{{ rotation_context.host_results | length }}"
+      converged: "{{ rotation_context.host_results | selectattr('final_state', 'equalto', 'converged') | list | length }}"
+      failed:    "{{ rotation_context.host_results | selectattr('final_state', 'equalto', 'failed') | list | length }}"
+      drift:     "{{ rotation_context.host_results | selectattr('final_state', 'equalto', 'drift') | list | length }}"
+      skipped:   "{{ rotation_context.host_results | selectattr('final_state', 'equalto', 'skipped') | list | length }}"
+
+- name: Set notification payload
+  set_fact:
+    notification_payload:
+      trigger_level: "{{ notify_trigger_level }}"
+      condition: >-
+        {{ 'failure' if (_summary.failed | int > 0)
+           else 'drift' if (_summary.drift | int > 0)
+           else 'success' }}
+      subject: >-
+        Password Rotation — {{ rotation_context.secret_name }}
+        — {{ _summary.converged }}/{{ _summary.total }} converged
+        — {{ now(utc=true, fmt='%Y-%m-%d %H:%M UTC') }}
+      run_id:      "{{ rotation_context.rotation_start }}"
+      group:       "{{ rotation_context.group }}"
+      secret_name: "{{ rotation_context.secret_name }}"
+      summary:     "{{ _summary }}"
+      items:       "{{ rotation_context.host_results }}"
+      recipients:  "{{ _notif_recipients }}"

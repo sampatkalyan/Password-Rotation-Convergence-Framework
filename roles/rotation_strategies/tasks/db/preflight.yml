@@ -1,0 +1,25 @@
+---
+# DB strategy preflight — check Oracle account status.
+# Output: preflight_result
+
+- name: Check Oracle account status via SQL*Plus
+  shell: |
+    . {{ hostvars[target_host].EBS_ENV_FILE | default('/dev/null') }} 2>/dev/null || true
+    sqlplus -S / as sysdba <<'EOF'
+    SET PAGESIZE 0 FEEDBACK OFF
+    SELECT account_status FROM dba_users WHERE username = UPPER('{{ rotation_context.username }}');
+    EXIT;
+    EOF
+  delegate_to: "{{ target_host }}"
+  become: true
+  become_user: "{{ hostvars[target_host].ebs_owner | default('oracle') }}"
+  register: _db_status
+  failed_when: false
+  no_log: true
+
+- name: Set preflight result
+  set_fact:
+    preflight_result: >-
+      {{ 'unreachable'    if _db_status.rc == 255
+         else 'account_locked' if 'LOCKED' in _db_status.stdout
+         else 'feasible' }}

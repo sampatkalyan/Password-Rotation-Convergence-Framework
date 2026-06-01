@@ -1,0 +1,29 @@
+---
+# Set a specific field on a secret by field name.
+# Requires: _secret_id, _field_name, _field_value
+# Returns: ss_field_set_success (bool)
+
+- name: Ensure token is valid
+  include_tasks: _ensure_token.yml
+
+- name: Set field value
+  uri:
+    url: "{{ secret_server_base_url }}/api/v1/secrets/{{ _secret_id }}/fields/{{ _field_name }}"
+    method: PUT
+    headers:
+      Authorization: "Bearer {{ ss_token }}"
+      Content-Type: application/json
+    body_format: json
+    body:
+      value: "{{ _field_value }}"
+    status_code: [200]
+    validate_certs: true
+  register: _set_field_response
+  delegate_to: localhost
+  no_log: true
+  failed_when: false
+
+- name: Set result
+  set_fact:
+    ss_field_set_success: "{{ _set_field_response.status == 200 }}"
+  no_log: true

@@ -1,0 +1,44 @@
+---
+# ss_current/history: write_staging
+# With history provider, write_staging commits the new password DIRECTLY
+# to the live SS password field. The old password automatically moves to
+# history[1]. This is the intent commit.
+#
+# NOTE: This inverts the usual staging concept.
+# After this call: live field = new password, history[1] = old password.
+# detect_state uses history[1] as the "current" credential for hosts not yet rotated.
+#
+# NO custom field needed. No locking via field. SS history is append-only.
+#
+# Job lease check (optional — remove job_lease_check.yml to disable entirely):
+
+- name: Run job lease check if enabled and lease file exists
+  include_tasks: job_lease_check.yml
+  when:
+    - ss_job_lease.enabled | default(false) | bool
+    - lookup('first_found', dict(files=[role_path + '/tasks/job_lease_check.yml'], skip=true))
+
+- name: Ensure token is valid
+  include_tasks: >-
+    ../../../../ss_connector/providers/{{ ss_provider }}/tasks/_ensure_token.yml
+
+- name: Write new password to SS live field (intent commit)
+  include_tasks: >-
+    ../../../../ss_connector/providers/{{ ss_provider }}/tasks/set_password.yml
+  vars:
+    _secret_id:    "{{ rotation_context.secret_id }}"
+    _new_password: "{{ generated_password }}"
+
+- name: Halt if SS write failed
+  fail:
+    msg: >-
+      Failed to write new password to SS for secret {{ rotation_context.secret_name }}.
+      Live field not updated. No hosts changed. Safe to retry.
+  when: not ss_update_success | bool
+
+- name: Update rotation_context staging to reflect the committed password
+  set_fact:
+    rotation_context: "{{ rotation_context | combine({
+      'staging_password': generated_password
+    }) }}"
+  no_log: true

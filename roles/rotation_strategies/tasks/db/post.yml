@@ -1,0 +1,15 @@
+---
+# DB strategy post — flush connection pools.
+# Idempotency: pool accepts new password means post already effective.
+
+- name: Flush Oracle shared pool
+  shell: |
+    sqlplus -S / as sysdba <<'EOF'
+    ALTER SYSTEM FLUSH SHARED_POOL;
+    EXIT;
+    EOF
+  delegate_to: "{{ target_host }}"
+  become: true
+  become_user: "{{ hostvars[target_host].ebs_owner | default('oracle') }}"
+  register: _flush_result
+  failed_when: "'ORA-' in _flush_result.stdout"

@@ -1,0 +1,21 @@
+---
+# APPS strategy apply — change APPS password using FNDCPASS.
+# Requires system_password from source_secrets.
+
+- name: Change APPS password using FNDCPASS
+  expect:
+    command: >-
+      {{ hostvars[target_host].ADMIN_SCRIPTS_HOME }}/FNDCPASS
+      apps/"{{ rotation_context.current_password }}"
+      0 Y system/"{{ rotation_context.source_passwords.system_password }}"
+      SYSTEM APPLSYS "{{ rotation_context.staging_password }}"
+    responses:
+      "(?i)password": "{{ rotation_context.staging_password }}"
+    timeout: 300
+  delegate_to: "{{ target_host }}"
+  become: true
+  become_user: "{{ hostvars[target_host].ebs_owner | default('oracle') }}"
+  register: _fndcpass_result
+  no_log: true
+  environment:
+    TWO_TASK: "{{ hostvars[target_host].DB_SID | default('') }}"

@@ -1,0 +1,16 @@
+---
+# ss_current/history: promote
+# With history provider, promote is a no-op.
+# The new password was already written to the live field in write_staging.
+# SS history already has the old password at index 1.
+# All hosts are converged — the live field already reflects final state.
+
+- name: Promote is no-op for history provider
+  set_fact:
+    promote_success: true
+
+- debug:
+    msg: >-
+      [history provider] promote — no-op.
+      New password was committed to live field during write_staging.
+      Secret {{ rotation_context.secret_name }} is fully converged.

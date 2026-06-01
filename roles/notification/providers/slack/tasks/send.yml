@@ -1,0 +1,36 @@
+---
+# Slack notification provider.
+# Requires: slack_webhook_url in AWX credential or group_vars.
+
+- name: Post to Slack webhook
+  uri:
+    url:         "{{ slack_webhook_url }}"
+    method:      POST
+    body_format: json
+    body:
+      text: "{{ notification_payload.subject }}"
+      attachments:
+        - color: "{{ 'good' if notification_payload.condition == 'success'
+                     else 'danger' if notification_payload.condition == 'failure'
+                     else 'warning' }}"
+          fields:
+            - title: Group
+              value: "{{ notification_payload.group }}"
+              short: true
+            - title: Secret
+              value: "{{ notification_payload.secret_name }}"
+              short: true
+            - title: Converged
+              value: "{{ notification_payload.summary.converged }}/{{ notification_payload.summary.total }}"
+              short: true
+            - title: Failed
+              value: "{{ notification_payload.summary.failed }}"
+              short: true
+    validate_certs: true
+  delegate_to: localhost
+  failed_when: false
+  register: _slack_result
+
+- name: Set notification_sent
+  set_fact:
+    notification_sent: "{{ _slack_result.status | default(0) == 200 }}"

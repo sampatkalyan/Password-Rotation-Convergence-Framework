@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html>
+<head><style>
+  body { font-family: Arial, sans-serif; font-size: 14px; color: #1a1a1a; }
+  h2   { color: #1a2e4a; }
+  table { border-collapse: collapse; width: 100%; }
+  th   { background: #2d4a6b; color: white; padding: 8px 12px; text-align: left; }
+  td   { padding: 8px 12px; border-bottom: 1px solid #e0e0e0; }
+  tr:nth-child(even) { background: #f4f6f8; }
+  .converged { color: #1e6b3a; font-weight: bold; }
+  .failed    { color: #8b1a1a; font-weight: bold; }
+  .drift     { color: #7a5000; font-weight: bold; }
+  .skipped   { color: #6b7c93; }
+  .summary-box { background: #dce8f5; padding: 12px 16px; border-radius: 4px; margin-bottom: 16px; }
+</style></head>
+<body>
+<h2>Password Rotation Report</h2>
+<div class="summary-box">
+  <strong>Secret:</strong> {{ notification_payload.secret_name }} |
+  <strong>Group:</strong> {{ notification_payload.group }} |
+  <strong>Run ID:</strong> {{ notification_payload.run_id }}<br><br>
+  <strong>Total:</strong> {{ notification_payload.summary.total }} &nbsp;
+  <strong class="converged">Converged:</strong> {{ notification_payload.summary.converged }} &nbsp;
+  <strong class="failed">Failed:</strong> {{ notification_payload.summary.failed }} &nbsp;
+  <strong class="drift">Drift:</strong> {{ notification_payload.summary.drift }}
+</div>
+<table>
+  <tr>
+    <th>Host</th>
+    <th>Preflight</th>
+    <th>Detected State</th>
+    <th>Apply</th>
+    <th>Post</th>
+    <th>Final State</th>
+    <th>Error</th>
+  </tr>
+  {% for item in notification_payload.items %}
+  <tr>
+    <td>{{ item.host }}</td>
+    <td>{{ item.preflight | default('-') }}</td>
+    <td>{{ item.detected_state | default('-') }}</td>
+    <td>{{ '✓' if item.apply_verified | default(false) else '–' }}</td>
+    <td>{{ '✓' if item.post_verified | default(false) else '–' }}</td>
+    <td class="{{ item.final_state }}">{{ item.final_state }}</td>
+    <td>{{ item.error | default('') }}</td>
+  </tr>
+  {% endfor %}
+</table>
+</body>
+</html>

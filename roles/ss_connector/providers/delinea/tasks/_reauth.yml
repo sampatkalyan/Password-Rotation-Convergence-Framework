@@ -1,0 +1,25 @@
+---
+# Credential re-authentication (fallback path).
+# Used when refresh tokens are not enabled or refresh token has expired.
+# Credentials always come from AWX machine credential — never stored in playbook.
+
+- name: Re-authenticate with credentials
+  uri:
+    url: "{{ secret_server_base_url }}/oauth2/token"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      grant_type: password
+      username:   "{{ ss_username }}"
+      password:   "{{ ss_password }}"
+    status_code: [200]
+    validate_certs: true
+  register: _reauth_response
+  delegate_to: localhost
+  no_log: true
+
+- name: Update token
+  set_fact:
+    ss_token:             "{{ _reauth_response.json.access_token }}"
+    ss_token_acquired_at: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
+  no_log: true

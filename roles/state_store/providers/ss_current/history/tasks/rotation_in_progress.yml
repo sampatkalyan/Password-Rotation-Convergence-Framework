@@ -1,0 +1,20 @@
+---
+# ss_current/history: rotation_in_progress
+# A rotation is in progress if:
+#   - staging_password (history[1]) exists AND
+#   - live password differs from staging_password
+# This means write_staging ran but not all hosts have converged yet.
+# detect_state will find some hosts with old password (history[1]) → needs_apply.
+
+- name: Set rotation_in_progress flag
+  set_fact:
+    rotation_context: "{{ rotation_context | combine({
+      'in_progress': (rotation_context.staging_password is not none
+                      and rotation_context.staging_password | length > 0
+                      and rotation_context.staging_password != rotation_context.current_password)
+    }) }}"
+
+- debug:
+    msg: >-
+      [history provider] rotation_in_progress={{ rotation_context.in_progress }}
+      live={{ 'set' }}  history[1]={{ 'set' if rotation_context.staging_password else 'empty' }}

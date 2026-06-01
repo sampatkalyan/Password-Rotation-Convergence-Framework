@@ -1,0 +1,20 @@
+---
+# ss_current/history: read_current
+# Reads the live password field — with history provider this IS the new password
+# because write_staging commits directly to the live field.
+# The live field holds the most recently written value.
+
+- name: Fetch live password from SS
+  include_tasks: >-
+    ../../../../ss_connector/providers/{{ ss_provider }}/tasks/get_password.yml
+  vars:
+    _secret_id: "{{ rotation_context.secret_id }}"
+
+- name: Update rotation_context with current (live) password
+  set_fact:
+    rotation_context: "{{ rotation_context | combine({
+      'current_password': ss_fetched_password,
+      'ss_field_id': ss_field_id,
+      'ss_item_id':  ss_item_id
+    }) }}"
+  no_log: true

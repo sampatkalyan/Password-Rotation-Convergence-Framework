@@ -1,0 +1,51 @@
+---
+# Notification orchestration — resolves config and calls provider.
+# Called at three trigger points: item, group, run.
+# notify_trigger_level is set by the caller.
+
+- name: Resolve notification config for current context
+  set_fact:
+    _notif_strategy: >-
+      {{ rotation_user_item.notification_strategy
+         | default(group_config.notification_strategy
+         | default(notification_strategy)) }}
+    _notif_trigger: >-
+      {{ rotation_user_item.notification.trigger
+         | default(group_config.notification.trigger
+         | default(notification.trigger)) }}
+    _notif_recipients: >-
+      {{ rotation_user_item.notification.recipients
+         | default(group_config.notification.recipients
+         | default(notification.recipients | default([]))) }}
+    _notif_on: >-
+      {{ rotation_user_item.notification.on
+         | default(group_config.notification.on
+         | default(notification.on)) }}
+  ignore_errors: true
+
+- name: Check if notification should fire for this trigger level and condition
+  set_fact:
+    _should_notify: >-
+      {{ _notif_trigger == notify_trigger_level and (
+           (_notif_on.failure | default(true) | bool and
+            rotation_context.host_results
+            | selectattr('final_state', 'in', ['failed', 'drift'])
+            | list | length > 0) or
+           (_notif_on.drift | default(true) | bool and
+            rotation_context.host_results
+            | selectattr('final_state', 'equalto', 'drift')
+            | list | length > 0) or
+           (_notif_on.success | default(false) | bool and
+            rotation_context.all_converged | default(false) | bool)
+         ) }}
+
+- name: Build notification payload
+  include_tasks: build_payload.yml
+  when: _should_notify | bool
+
+- name: Send notification via configured provider
+  include_tasks: >-
+    ../providers/{{ _notif_strategy }}/tasks/send.yml
+  when:
+    - _should_notify | bool
+    - _notif_recipients | length > 0

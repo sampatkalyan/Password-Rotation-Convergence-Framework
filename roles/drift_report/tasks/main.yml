@@ -1,0 +1,44 @@
+---
+# Generate drift report for completed rotation run.
+# Written to report_output_path as JSON.
+
+- name: Ensure report output directory exists
+  file:
+    path:  "{{ report_output_path }}"
+    state: directory
+    mode:  "0750"
+  delegate_to: localhost
+
+- name: Build report filename
+  set_fact:
+    _report_file: >-
+      {{ report_output_path }}/rotation_report_{{ rotation_context.rotation_start | replace(':', '-') }}_{{ rotation_context.secret_name }}.json
+
+- name: Write drift report
+  copy:
+    content: "{{ _report_data | to_nice_json }}"
+    dest:    "{{ _report_file }}"
+    mode:    "0640"
+  vars:
+    _report_data:
+      run_id:       "{{ rotation_context.rotation_start }}"
+      secret_id:    "{{ rotation_context.secret_id }}"
+      secret_name:  "{{ rotation_context.secret_name }}"
+      group:        "{{ rotation_context.group }}"
+      all_converged: "{{ rotation_context.all_converged }}"
+      promoted:     "{{ rotation_context.promoted | default(false) }}"
+      host_results: "{{ rotation_context.host_results }}"
+      summary:
+        total:     "{{ rotation_context.host_results | length }}"
+        converged: "{{ rotation_context.host_results | selectattr('final_state', 'equalto', 'converged') | list | length }}"
+        failed:    "{{ rotation_context.host_results | selectattr('final_state', 'equalto', 'failed') | list | length }}"
+        drift:     "{{ rotation_context.host_results | selectattr('final_state', 'equalto', 'drift') | list | length }}"
+        skipped:   "{{ rotation_context.host_results | selectattr('final_state', 'equalto', 'skipped') | list | length }}"
+  delegate_to: localhost
+
+- name: Print drift report summary
+  debug:
+    msg: >-
+      Rotation complete for {{ rotation_context.secret_name }} ({{ rotation_context.group }}):
+      {{ rotation_context.host_results | selectattr('final_state', 'equalto', 'converged') | list | length }}/{{ rotation_context.host_results | length }} converged.
+      Report: {{ _report_file }}

@@ -1,0 +1,6 @@
+---
+# STUB: gpg_file/kv / clear_staging
+# Implement this provider following the state store interface contract.
+# See LLD Section 4.1 for interface specification.
+- fail:
+    msg: "State store provider 'gpg_file/kv' is not yet implemented. See LLD Section 4.1."

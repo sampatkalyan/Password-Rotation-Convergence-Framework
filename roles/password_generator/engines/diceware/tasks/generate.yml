@@ -1,0 +1,15 @@
+---
+# Diceware generator — human-readable passphrase.
+# Requires: roles/password_generator/engines/diceware/files/eff_wordlist.txt
+# Output: generated_password
+
+- name: Load EFF wordlist
+  set_fact:
+    _wordlist: "{{ lookup('file', role_path + '/files/eff_wordlist.txt').splitlines()
+                   | map('trim') | reject('match', '^#') | list }}"
+
+- name: Generate 4-word diceware passphrase
+  set_fact:
+    generated_password: >-
+      {{ _wordlist | random }}-{{ _wordlist | random }}-{{ _wordlist | random }}-{{ _wordlist | random }}
+  no_log: true

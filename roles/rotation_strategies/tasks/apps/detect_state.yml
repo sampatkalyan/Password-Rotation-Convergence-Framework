@@ -1,0 +1,51 @@
+---
+# APPS strategy detect_state — test APPS login with staging then current.
+# Output: detected_state
+
+- name: Test APPS login with staging password
+  shell: |
+    . {{ hostvars[target_host].EBS_ENV_FILE }}
+    sqlplus -S apps/"{{ rotation_context.staging_password }}" <<'EOF'
+    SET PAGESIZE 0 FEEDBACK OFF
+    SELECT 1 FROM dual;
+    EXIT;
+    EOF
+  delegate_to: "{{ target_host }}"
+  become: true
+  become_user: "{{ hostvars[target_host].ebs_owner | default('oracle') }}"
+  register: _staging_test
+  failed_when: false
+  no_log: true
+
+- name: Test APPS login with current password
+  shell: |
+    . {{ hostvars[target_host].EBS_ENV_FILE }}
+    sqlplus -S apps/"{{ rotation_context.current_password }}" <<'EOF'
+    SET PAGESIZE 0 FEEDBACK OFF
+    SELECT 1 FROM dual;
+    EXIT;
+    EOF
+  delegate_to: "{{ target_host }}"
+  become: true
+  become_user: "{{ hostvars[target_host].ebs_owner | default('oracle') }}"
+  register: _current_test
+  failed_when: false
+  no_log: true
+  when: _staging_test.rc != 0
+
+- name: Check if post phase already complete (AutoConfig context file mtime)
+  stat:
+    path: "{{ hostvars[target_host].ADMIN_SCRIPTS_HOME }}/adautocfg.sh"
+  delegate_to: "{{ target_host }}"
+  register: _autoconfig_stat
+  when: _staging_test.rc == 0
+
+- name: Set detected state
+  set_fact:
+    detected_state: >-
+      {{ 'converged'    if (_staging_test.rc == 0 and
+                            _autoconfig_stat.stat.mtime | default(0) >
+                            (rotation_context.rotation_start | to_datetime('%Y-%m-%dT%H:%M:%SZ')).timestamp())
+         else 'needs_post'  if _staging_test.rc == 0
+         else 'needs_apply' if (_current_test.rc | default(1) == 0 and 'ORA-' not in _current_test.stdout | default(''))
+         else 'drift' }}

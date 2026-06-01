@@ -1,0 +1,8 @@
+---
+strategy_parallel_defaults:
+  apply:
+    enabled: false
+  post:
+    datasource_update: false
+    autoconfig: false
+    server_bounce: true

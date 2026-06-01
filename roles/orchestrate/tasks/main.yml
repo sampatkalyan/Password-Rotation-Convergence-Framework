@@ -1,0 +1,26 @@
+---
+# Orchestration entry point — Phase 0 through Phase 8
+# Owns rotation_context and calls all pluggable layers through defined interfaces.
+# No layer calls another layer directly.
+
+- name: Phase 0 — Authenticate to Secret Server
+  include_tasks: "../../ss_connector/providers/{{ ss_provider }}/tasks/_authenticate.yml"
+
+- name: Phase 0 — Run startup validation guards
+  include_tasks: validate_guards.yml
+
+- name: Phase 1-8 — Run rotation for each group
+  include_tasks: run_group.yml
+  loop: "{{ target_groups }}"
+  loop_control:
+    loop_var: group_name
+
+- name: Phase 8 — Generate run-level drift report
+  include_tasks: "../../drift_report/tasks/main.yml"
+  vars:
+    report_trigger_level: run
+
+- name: Phase 8 — Send run-level notification
+  include_tasks: "../../notification/tasks/main.yml"
+  vars:
+    notify_trigger_level: run

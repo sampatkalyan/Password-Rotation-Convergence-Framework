@@ -1,0 +1,70 @@
+---
+# Authentication to Secret Server.
+# Three modes controlled by ss_auth_mode in group_vars/all.yml:
+#
+#   token          — use pre-issued token passed via AWX extra var ss_token_value
+#                    or AWX custom credential. No API call made. Use this now.
+#
+#   credential_reauth — full OAuth2 with username + password on every refresh.
+#                    AWX machine credential provides ss_username, ss_password.
+#                    Use when service account is approved.
+#
+#   refresh_token  — OAuth2 with username + password once, then refresh token
+#                    for all subsequent refreshes. Cleanest long-term option.
+#                    Requires SS Admin > Configuration > General >
+#                    Enable Refresh Tokens for Web Services = true.
+
+# ── Option 1: token (current approach) ───────────────────────────────────────
+- name: "[token mode] Use pre-issued token from AWX credential"
+  set_fact:
+    ss_token:             "{{ ss_token_value }}"
+    ss_refresh_token:     ""
+    ss_token_acquired_at: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
+  no_log: true
+  when: ss_auth_mode == 'token'
+
+- name: "[token mode] Warn about token expiry"
+  debug:
+    msg: >-
+      Running in token mode. Token was issued externally and passed via AWX
+      credential/extra var. Token will be refreshed using
+      POST /api/v1/api-token/generate-token every {{ ss_token_expiry_seconds // 60 }} minutes.
+      To switch to service account auth, set ss_auth_mode: credential_reauth
+      in group_vars/all.yml and configure an AWX machine credential.
+  when: ss_auth_mode == 'token'
+
+# ── Option 2 & 3: OAuth2 ──────────────────────────────────────────────────────
+- name: "[oauth mode] Authenticate via OAuth2"
+  uri:
+    url: "{{ secret_server_base_url }}/oauth2/token"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      grant_type: password
+      username:   "{{ ss_username }}"
+      password:   "{{ ss_password }}"
+    status_code: [200]
+    validate_certs: true
+  register: _auth_response
+  delegate_to: localhost
+  no_log: true
+  when: ss_auth_mode in ['credential_reauth', 'refresh_token']
+
+- name: "[oauth mode] Store tokens"
+  set_fact:
+    ss_token:             "{{ _auth_response.json.access_token }}"
+    ss_refresh_token:     "{{ _auth_response.json.refresh_token | default('') }}"
+    ss_token_acquired_at: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
+  no_log: true
+  when: ss_auth_mode in ['credential_reauth', 'refresh_token']
+
+- name: "[refresh_token mode] Warn if no refresh token returned"
+  debug:
+    msg: >-
+      WARNING: ss_auth_mode is refresh_token but SS returned no refresh_token.
+      Check SS Admin > Configuration > General >
+      Enable Refresh Tokens for Web Services = true.
+      Falling back to credential re-auth on each refresh.
+  when:
+    - ss_auth_mode == 'refresh_token'
+    - ss_refresh_token | default('') == ''

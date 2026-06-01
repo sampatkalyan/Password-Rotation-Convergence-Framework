@@ -1,0 +1,16 @@
+---
+# MOCK: write_staging — simulates writing staging password to state store.
+# NOTE: No actual persistence. Single-job assumption.
+# In production this is the intent commit — SS is updated before any host is touched.
+# LOCKING: ss_current/field uses SS checkout. This mock has NO locking.
+
+- name: "[MOCK] Write staging password (in-memory only)"
+  set_fact:
+    ss_field_set_success: true
+  no_log: true
+
+- debug:
+    msg: >-
+      [MOCK] write_staging — secret_id={{ rotation_context.secret_id }}
+      — staging password written (mock — not persisted to SS)
+      WARNING: No locking in mock provider. Single-job use only.

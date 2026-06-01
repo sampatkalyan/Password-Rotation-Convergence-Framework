@@ -1,0 +1,21 @@
+---
+# ss_current/history: clear_staging
+# With history provider, clear_staging is also a no-op.
+# There is no staging field to clear — history manages itself.
+# Releasing job lease (if enabled) happens here.
+
+- name: Release job lease if enabled
+  include_tasks: job_lease_release.yml
+  when:
+    - ss_job_lease.enabled | default(false) | bool
+    - lookup('first_found', dict(files=[role_path + '/tasks/job_lease_release.yml'], skip=true))
+
+- name: Clear staging is no-op for history provider
+  set_fact:
+    ss_field_set_success: true
+
+- debug:
+    msg: >-
+      [history provider] clear_staging — no-op.
+      History is managed by SS natively.
+      Secret {{ rotation_context.secret_name }} rotation complete.

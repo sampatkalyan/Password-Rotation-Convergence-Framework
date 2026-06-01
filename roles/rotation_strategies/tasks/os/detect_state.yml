@@ -1,0 +1,34 @@
+---
+# OS strategy detect_state — probe actual host state via SSH connection test.
+# Output: detected_state (needs_apply | needs_post | converged | drift | unreachable)
+
+- name: Test connection with staging password
+  command: echo "connection_test"
+  delegate_to: "{{ target_host }}"
+  vars:
+    ansible_user: "{{ rotation_context.username }}"
+    ansible_password: "{{ rotation_context.staging_password }}"
+    ansible_become: false
+  register: _staging_test
+  failed_when: false
+  no_log: true
+
+- name: Test connection with current password
+  command: echo "connection_test"
+  delegate_to: "{{ target_host }}"
+  vars:
+    ansible_user: "{{ rotation_context.username }}"
+    ansible_password: "{{ rotation_context.current_password }}"
+    ansible_become: false
+  register: _current_test
+  failed_when: false
+  no_log: true
+  when: _staging_test.rc != 0
+
+- name: Set detected state
+  set_fact:
+    detected_state: >-
+      {{ 'converged'    if _staging_test.rc == 0
+         else 'needs_apply' if _current_test.rc | default(1) == 0
+         else 'unreachable' if _current_test.rc | default(255) == 255
+         else 'drift' }}

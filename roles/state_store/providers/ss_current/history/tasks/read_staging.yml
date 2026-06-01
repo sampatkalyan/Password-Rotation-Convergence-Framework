@@ -1,0 +1,82 @@
+---
+# ss_current/history: read_staging
+# With history provider, staging = history index 1 (previous password).
+# On fresh run: live field has current password, history[1] is previous.
+# On resumed run: live field has new password (already written), history[1] is old.
+#
+# Guard: verify history entry age is within acceptable window.
+# If history is stale (manual change between rotations), halt safely.
+
+- name: Ensure token is valid
+  include_tasks: >-
+    ../../../../ss_connector/providers/{{ ss_provider }}/tasks/_ensure_token.yml
+
+- name: Fetch password history for secret
+  uri:
+    url: "{{ secret_server_base_url }}/api/v1/secrets/{{ rotation_context.secret_id }}/password-history"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ ss_token }}"
+    status_code: [200, 404]
+    validate_certs: true
+  register: _history_response
+  delegate_to: localhost
+  no_log: true
+
+- name: Set staging to null if no history available
+  set_fact:
+    rotation_context: "{{ rotation_context | combine({'staging_password': None}) }}"
+  no_log: true
+  when: >-
+    _history_response.status == 404 or
+    _history_response.json.model | default([]) | length == 0
+
+- name: Extract history entry index 1 (previous password)
+  set_fact:
+    _history_entry: "{{ _history_response.json.model[0] | default({}) }}"
+    _history_password: "{{ _history_response.json.model[0].password | default('') }}"
+    _history_date: "{{ _history_response.json.model[0].lastChanged | default('') }}"
+  no_log: true
+  when: >-
+    _history_response.status == 200 and
+    _history_response.json.model | default([]) | length > 0
+
+- name: Check history entry age
+  set_fact:
+    _history_age_hours: >-
+      {{ ((now(utc=true) | to_datetime) -
+          (_history_date | to_datetime('%Y-%m-%dT%H:%M:%S')))
+         .total_seconds() / 3600 | int }}
+  when: _history_date | default('') | length > 0
+
+- name: Warn if history entry is older than threshold
+  debug:
+    msg: >-
+      WARNING: History index 1 for secret {{ rotation_context.secret_name }}
+      is {{ _history_age_hours | default(0) }} hours old.
+      Threshold: {{ ss_history_max_age_hours | default(48) }} hours.
+      If this exceeds the threshold the rotation will halt.
+      A manual password change may have occurred between rotations.
+  when: >-
+    _history_age_hours | default(0) | int >
+    (ss_history_max_age_hours | default(48) | int)
+
+- name: Halt if history entry is too old to be trustworthy
+  fail:
+    msg: >-
+      History index 1 for secret {{ rotation_context.secret_name }}
+      is {{ _history_age_hours }} hours old (threshold: {{ ss_history_max_age_hours | default(48) }}h).
+      Cannot reliably determine prior password from history.
+      Switch to ss_current/field provider or investigate manually.
+      If a manual password change occurred, update the staging field directly.
+  when: >-
+    _history_age_hours | default(0) | int >
+    (ss_history_max_age_hours | default(48) | int)
+
+- name: Update rotation_context with staging password from history
+  set_fact:
+    rotation_context: "{{ rotation_context | combine({
+      'staging_password': _history_password if _history_password | length > 0 else None
+    }) }}"
+  no_log: true
+  when: _history_password | default('') | length > 0

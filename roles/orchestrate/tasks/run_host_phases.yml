@@ -1,0 +1,140 @@
+---
+# Run all phases for a single host.
+# target_host is set by the caller loop.
+# Phases are always sequential per host.
+# Parallelism across hosts is controlled by fork_count at the play level.
+
+- name: Initialise host result
+  set_fact:
+    host_result:
+      host:           "{{ target_host }}"
+      preflight:      null
+      detected_state: null
+      apply_verified: false
+      post_verified:  false
+      final_state:    pending
+      error:          null
+
+# Phase 3 — Preflight (always parallel safe — hardcoded)
+- name: Phase 3 — Token heartbeat before preflight
+  include_tasks: "../../ss_connector/providers/{{ item_ss_provider }}/tasks/heartbeat.yml"
+
+- name: Phase 3 — Preflight
+  include_tasks: >-
+    ../../rotation_strategies/tasks/{{ item_strategy }}/preflight.yml
+
+- name: Phase 3 — Record preflight result
+  set_fact:
+    host_result: "{{ host_result | combine({'preflight': preflight_result}) }}"
+
+- name: Phase 3 — Skip host if preflight failed
+  set_fact:
+    host_result: "{{ host_result | combine({
+      'final_state': 'skipped',
+      'error': 'preflight: ' + preflight_result
+    }) }}"
+  when: preflight_result != 'feasible'
+
+- name: Phase 4 — Detect state (always parallel safe — hardcoded)
+  include_tasks: >-
+    ../../rotation_strategies/tasks/{{ item_strategy }}/detect_state.yml
+  when: preflight_result == 'feasible'
+
+- name: Phase 4 — Record detected state
+  set_fact:
+    host_result: "{{ host_result | combine({'detected_state': detected_state}) }}"
+  when: preflight_result == 'feasible'
+
+- name: Phase 4 — Handle drift or unreachable
+  set_fact:
+    host_result: "{{ host_result | combine({
+      'final_state': detected_state,
+      'error': 'State: ' + detected_state + ' — manual investigation required'
+    }) }}"
+  when:
+    - preflight_result == 'feasible'
+    - detected_state in ['drift', 'unreachable']
+
+- name: Phase 4 — Handle already converged
+  set_fact:
+    host_result: "{{ host_result | combine({'final_state': 'converged'}) }}"
+  when:
+    - preflight_result == 'feasible'
+    - detected_state == 'converged'
+
+# Phase 5 — Apply (only if needs_apply)
+- name: Phase 5 — Apply
+  include_tasks: >-
+    ../../rotation_strategies/tasks/{{ item_strategy }}/apply.yml
+  when:
+    - preflight_result == 'feasible'
+    - detected_state == 'needs_apply'
+
+- name: Phase 5 — Verify apply (always parallel safe — hardcoded)
+  include_tasks: >-
+    ../../rotation_strategies/tasks/{{ item_strategy }}/verify_apply.yml
+  when:
+    - preflight_result == 'feasible'
+    - detected_state == 'needs_apply'
+
+- name: Phase 5 — Record apply verified
+  set_fact:
+    host_result: "{{ host_result | combine({'apply_verified': apply_verified}) }}"
+  when:
+    - preflight_result == 'feasible'
+    - detected_state == 'needs_apply'
+
+- name: Phase 5 — Halt host if apply verification failed
+  set_fact:
+    host_result: "{{ host_result | combine({
+      'final_state': 'failed',
+      'error': 'apply verification failed — new password not working on host'
+    }) }}"
+  when:
+    - preflight_result == 'feasible'
+    - detected_state == 'needs_apply'
+    - not (apply_verified | bool)
+
+# Phase 6 — Post (needs_apply and needs_post)
+- name: Phase 6 — Token heartbeat before post phase (long running)
+  include_tasks: "../../ss_connector/providers/{{ item_ss_provider }}/tasks/heartbeat.yml"
+  when:
+    - preflight_result == 'feasible'
+    - detected_state in ['needs_apply', 'needs_post']
+    - host_result.final_state != 'failed'
+
+- name: Phase 6 — Post
+  include_tasks: >-
+    ../../rotation_strategies/tasks/{{ item_strategy }}/post.yml
+  when:
+    - preflight_result == 'feasible'
+    - detected_state in ['needs_apply', 'needs_post']
+    - host_result.final_state != 'failed'
+
+- name: Phase 6 — Verify post (always parallel safe — hardcoded)
+  include_tasks: >-
+    ../../rotation_strategies/tasks/{{ item_strategy }}/verify_post.yml
+  when:
+    - preflight_result == 'feasible'
+    - detected_state in ['needs_apply', 'needs_post']
+    - host_result.final_state != 'failed'
+
+- name: Phase 6 — Record post verified and set converged
+  set_fact:
+    host_result: "{{ host_result | combine({
+      'post_verified': post_verified,
+      'final_state': 'converged' if post_verified | bool else 'failed',
+      'error': null if post_verified | bool else 'post verification failed'
+    }) }}"
+  when:
+    - preflight_result == 'feasible'
+    - detected_state in ['needs_apply', 'needs_post']
+    - host_result.final_state != 'failed'
+
+# Append this host's result to rotation_context
+- name: Append host result to rotation_context
+  set_fact:
+    rotation_context: >-
+      {{ rotation_context | combine({
+           'host_results': rotation_context.host_results + [host_result]
+         }) }}

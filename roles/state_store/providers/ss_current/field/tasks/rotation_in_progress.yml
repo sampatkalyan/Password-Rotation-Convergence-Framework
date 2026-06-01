@@ -1,0 +1,10 @@
+---
+# Check if a rotation is already in progress for this secret.
+# True if staging field is populated.
+
+- name: Set rotation_in_progress flag
+  set_fact:
+    rotation_context: "{{ rotation_context | combine({
+      'in_progress': rotation_context.staging_password is not none
+                     and rotation_context.staging_password | length > 0
+    }) }}"

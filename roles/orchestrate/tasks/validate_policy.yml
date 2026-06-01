@@ -1,0 +1,57 @@
+---
+# Stage 1 password validation — policy check before write_staging.
+# Validates generated_password against inventory policy rules.
+# Retries up to policy.max_retries times before halting.
+
+- name: Check password length
+  fail:
+    msg: >-
+      Generated password does not meet policy for group '{{ group_name }}':
+      length {{ generated_password | length }} not in range
+      {{ item_policy.min_length }}-{{ item_policy.max_length }}
+      Retrying... (attempt {{ _gen_attempt | default(1) }} of {{ item_policy.max_retries }})
+  when: >-
+    generated_password | length < (item_policy.min_length | int) or
+    generated_password | length > (item_policy.max_length | int)
+
+- name: Check required character classes
+  fail:
+    msg: "Generated password missing required character class: {{ _class_name }}"
+  vars:
+    _checks:
+      - class: upper
+        required: "{{ item_policy.require_upper | default(false) }}"
+        pattern: "[A-Z]"
+        name: uppercase
+      - class: lower
+        required: "{{ item_policy.require_lower | default(false) }}"
+        pattern: "[a-z]"
+        name: lowercase
+      - class: digit
+        required: "{{ item_policy.require_digit | default(false) }}"
+        pattern: "[0-9]"
+        name: digit
+    _class_name: "{{ _item.name }}"
+  loop: "{{ _checks }}"
+  loop_control:
+    loop_var: _item
+  when: >-
+    _item.required | bool and
+    generated_password is not regex(_item.pattern)
+
+- name: Check excluded characters
+  fail:
+    msg: >-
+      Generated password contains excluded character from policy.
+      Excluded chars: '{{ item_policy.excluded_chars | default('') }}'
+  when: >-
+    item_policy.excluded_chars is defined and
+    item_policy.excluded_chars | length > 0 and
+    generated_password | regex_search('[' + item_policy.excluded_chars + ']')
+
+- name: Check generated password differs from current
+  fail:
+    msg: "Generated password is identical to current password. Cannot rotate."
+  when: >-
+    rotation_context.current_password is not none and
+    generated_password == rotation_context.current_password

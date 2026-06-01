@@ -1,0 +1,63 @@
+---
+# APPS strategy post — AutoConfig, datasource update, managed server bounce.
+# Each sub-step checks observable state before acting (idempotent).
+# Requires weblogic_admin_password from source_secrets.
+
+- name: Run AutoConfig
+  expect:
+    command: >-
+      {{ hostvars[target_host].ADMIN_SCRIPTS_HOME }}/adautocfg.sh
+      apps/"{{ rotation_context.staging_password }}"
+    responses:
+      "(?i)enter the APPS password": "{{ rotation_context.staging_password }}"
+    timeout: 3600
+  delegate_to: "{{ target_host }}"
+  become: true
+  become_user: "{{ hostvars[target_host].ebs_owner | default('oracle') }}"
+  register: _autoconfig_result
+  no_log: true
+  when: item_parallel_post_autoconfig | default(false) | bool == false
+
+- name: Update WebLogic datasource connection pool
+  expect:
+    command: >-
+      perl {{ hostvars[target_host].ADMIN_SCRIPTS_HOME }}/txkManageDBConnectionPool.pl
+      -contextfile={{ hostvars[target_host].ADMIN_SCRIPTS_HOME }}/../../../admin/EBSDB_{{ inventory_hostname }}.xml
+      -outfile=/tmp/txk_cp_output.log
+      -updatesysman=yes
+    responses:
+      "(?i)apps password": "{{ rotation_context.staging_password }}"
+      "(?i)weblogic password": "{{ rotation_context.source_passwords.weblogic_admin_password }}"
+    timeout: 600
+  delegate_to: "{{ target_host }}"
+  become: true
+  become_user: "{{ hostvars[target_host].ebs_owner | default('oracle') }}"
+  register: _datasource_result
+  no_log: true
+  when: item_parallel_post_datasource | default(true) | bool
+
+- name: Bounce OACore managed server
+  expect:
+    command: >-
+      {{ hostvars[target_host].ADMIN_SCRIPTS_HOME }}/adadminsrvctl.sh stop
+    responses:
+      "(?i)weblogic password": "{{ rotation_context.source_passwords.weblogic_admin_password }}"
+    timeout: 300
+  delegate_to: "{{ target_host }}"
+  become: true
+  become_user: "{{ hostvars[target_host].ebs_owner | default('oracle') }}"
+  no_log: true
+  when: item_parallel_post_bounce | default(true) | bool
+
+- name: Start OACore managed server
+  expect:
+    command: >-
+      {{ hostvars[target_host].ADMIN_SCRIPTS_HOME }}/adadminsrvctl.sh start
+    responses:
+      "(?i)weblogic password": "{{ rotation_context.source_passwords.weblogic_admin_password }}"
+    timeout: 600
+  delegate_to: "{{ target_host }}"
+  become: true
+  become_user: "{{ hostvars[target_host].ebs_owner | default('oracle') }}"
+  no_log: true
+  when: item_parallel_post_bounce | default(true) | bool

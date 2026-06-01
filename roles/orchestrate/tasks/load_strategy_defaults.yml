@@ -1,0 +1,25 @@
+---
+# Load strategy parallel defaults safely.
+# Uses lookup to check if the file exists before including.
+# Provides safe defaults if vars/main.yml is missing from a strategy.
+
+- name: Set safe fallback for strategy_parallel_defaults
+  set_fact:
+    strategy_parallel_defaults:
+      apply:
+        enabled: true
+      post:
+        datasource_update: true
+        autoconfig: false
+        server_bounce: true
+
+- name: Check if strategy vars file exists
+  stat:
+    path: "{{ playbook_dir }}/roles/rotation_strategies/tasks/{{ item_strategy }}/vars/main.yml"
+  register: _strategy_vars_stat
+  delegate_to: localhost
+
+- name: Load strategy parallel defaults if vars file exists
+  include_vars:
+    file: "{{ playbook_dir }}/roles/rotation_strategies/tasks/{{ item_strategy }}/vars/main.yml"
+  when: _strategy_vars_stat.stat.exists | default(false)

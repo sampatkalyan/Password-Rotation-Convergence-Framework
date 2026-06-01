@@ -1,0 +1,26 @@
+---
+# APPS strategy verify_post — check context file mtime and managed server status.
+# Output: post_verified (bool)
+
+- name: Check AutoConfig context file modification time
+  stat:
+    path: "{{ hostvars[target_host].ADMIN_SCRIPTS_HOME }}/adautocfg.sh"
+  delegate_to: "{{ target_host }}"
+  register: _autoconfig_stat
+
+- name: Check managed server is running
+  shell: |
+    . {{ hostvars[target_host].EBS_ENV_FILE }}
+    {{ hostvars[target_host].ADMIN_SCRIPTS_HOME }}/adadminsrvctl.sh status
+  delegate_to: "{{ target_host }}"
+  become: true
+  become_user: "{{ hostvars[target_host].ebs_owner | default('oracle') }}"
+  register: _server_status
+  failed_when: false
+
+- name: Set post_verified
+  set_fact:
+    post_verified: >-
+      {{ _autoconfig_stat.stat.mtime >
+         (rotation_context.rotation_start | to_datetime('%Y-%m-%dT%H:%M:%SZ')).timestamp()
+         and ('running' in _server_status.stdout | lower or _server_status.rc == 0) }}

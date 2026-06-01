@@ -1,0 +1,164 @@
+---
+# JOB LEASE CHECK — optional file, safe to delete entirely.
+# Deleting this file disables lease checking. Nothing else changes.
+#
+# Two AWX API auth options controlled by awx_api_auth_mode:
+#   username_password — basic auth with awx_username + awx_password
+#   token             — pre-issued AWX Personal Access Token (awx_api_token)
+#
+# Credentials injected by AWX custom credential — never in group_vars.
+# See awx/README_AWX_SETUP.md for credential setup.
+#
+# Only runs when:
+#   ss_job_lease.enabled: true
+#   tower_job_id is defined (inside AWX/OLAM)
+#   AWX credential provides auth vars
+
+- name: Skip lease check if not running in AWX
+  meta: end_play
+  when: tower_job_id is not defined
+
+- name: Skip lease check if staging is empty (fresh run)
+  meta: end_play
+  when: >-
+    rotation_context.staging_password is none or
+    rotation_context.staging_password | length == 0
+
+- name: Parse staging document
+  set_fact:
+    _staging_doc: >-
+      {{ rotation_context.staging_password | from_json
+         if rotation_context.staging_password | default(\'\') | regex_search(\'^\\{\')
+         else {} }}
+  no_log: true
+
+- name: Skip if staging is plain string (old format — no lease)
+  meta: end_play
+  when: _staging_doc | length == 0
+
+- name: Extract owning job metadata
+  set_fact:
+    _owning_job_id:     "{{ _staging_doc.job_id | default(\'\') }}"
+    _owning_started_at: "{{ _staging_doc.started_at | default(\'\') }}"
+  no_log: true
+
+- name: Skip if I am already the owner
+  meta: end_play
+  when: _owning_job_id == (tower_job_id | string)
+
+# ── AWX API authentication — two options ─────────────────────────────────────
+- name: "[username_password] Get session token from AWX API"
+  uri:
+    url: "{{ ss_job_lease.awx_base_url }}/api/v2/tokens/"
+    method: POST
+    url_username: "{{ awx_username }}"
+    url_password: "{{ awx_password }}"
+    force_basic_auth: true
+    body_format: json
+    body:
+      description: "rotation lease check {{ tower_job_id }}"
+    status_code: [201]
+    validate_certs: true
+  register: _awx_session_response
+  delegate_to: localhost
+  no_log: true
+  failed_when: false
+  when: awx_api_auth_mode | default(\'username_password\') == \'username_password\'
+
+- name: "[username_password] Set bearer token from session"
+  set_fact:
+    _awx_bearer_token: "{{ _awx_session_response.json.token }}"
+    _awx_session_id:   "{{ _awx_session_response.json.id }}"
+  no_log: true
+  when:
+    - awx_api_auth_mode | default(\'username_password\') == \'username_password\'
+    - _awx_session_response.status | default(0) == 201
+
+- name: "[token] Use pre-issued AWX Personal Access Token"
+  set_fact:
+    _awx_bearer_token: "{{ awx_api_token }}"
+    _awx_session_id:   ""
+  no_log: true
+  when: awx_api_auth_mode | default(\'username_password\') == \'token\'
+
+- name: Skip lease check if AWX auth not available
+  debug:
+    msg: >-
+      WARNING: AWX API auth not available.
+      Mode: {{ awx_api_auth_mode | default(\'username_password\') }}.
+      {% if awx_api_auth_mode | default(\'username_password\') == \'username_password\' %}
+      Check awx_username and awx_password are set via AWX custom credential.
+      HTTP status: {{ _awx_session_response.status | default(\'no response\') }}
+      {% else %}
+      Check awx_api_token is set via AWX custom credential.
+      {% endif %}
+      Lease check skipped. Proceeding without ownership verification.
+  when: _awx_bearer_token is not defined or _awx_bearer_token | length == 0
+
+- meta: end_play
+  when: _awx_bearer_token is not defined or _awx_bearer_token | length == 0
+
+# ── Job status check ──────────────────────────────────────────────────────────
+- name: Check if owning job is still alive
+  uri:
+    url: "{{ ss_job_lease.awx_base_url }}/api/v2/jobs/{{ _owning_job_id }}/"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ _awx_bearer_token }}"
+    status_code: [200, 404]
+    validate_certs: true
+  register: _owning_job_status
+  delegate_to: localhost
+  failed_when: false
+  no_log: true
+
+# ── Revoke session token if username_password mode (PAT is not revoked) ───────
+- name: "[username_password] Revoke session token after check"
+  uri:
+    url: "{{ ss_job_lease.awx_base_url }}/api/v2/tokens/{{ _awx_session_id }}/"
+    method: DELETE
+    headers:
+      Authorization: "Bearer {{ _awx_bearer_token }}"
+    status_code: [204]
+    validate_certs: true
+  delegate_to: localhost
+  failed_when: false
+  no_log: true
+  when:
+    - awx_api_auth_mode | default(\'username_password\') == \'username_password\'
+    - _awx_session_id | default(\'\') | length > 0
+
+# ── Determine ownership ───────────────────────────────────────────────────────
+- name: Set ownership vars
+  set_fact:
+    _owning_job_alive: >-
+      {{ _owning_job_status.status | default(404) == 200 and
+         _owning_job_status.json.status | default(\'unknown\')
+         in [\'pending\', \'waiting\', \'running\'] }}
+    _owning_job_age_hours: >-
+      {{ ((now(utc=true) | to_datetime) -
+          (_owning_started_at | to_datetime(\' %Y-%m-%dT%H:%M:%SZ\')
+           if _owning_started_at else now(utc=true) | to_datetime))
+         .total_seconds() / 3600 | int
+         if _owning_started_at else 0 }}
+
+- name: Halt if owning job is alive
+  fail:
+    msg: >-
+      Secret {{ rotation_context.secret_name }} is being rotated
+      by AWX job {{ _owning_job_id }}
+      (status: {{ _owning_job_status.json.status | default(\'unknown\') }}).
+      Job {{ tower_job_id }} will exit.
+      Wait for job {{ _owning_job_id }} to complete,
+      or cancel it in AWX if it is stuck.
+  when: _owning_job_alive | bool
+
+- name: Log stale lease takeover
+  debug:
+    msg: >-
+      Stale lease detected for secret {{ rotation_context.secret_name }}.
+      Previous owner job {{ _owning_job_id }} is dead
+      (status: {{ _owning_job_status.json.status | default(\'not found\') }},
+       age: {{ _owning_job_age_hours }}h).
+      Job {{ tower_job_id }} is taking over. This is a resume run.
+  when: not _owning_job_alive | bool

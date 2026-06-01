@@ -1,0 +1,15 @@
+---
+# DB strategy apply — ALTER USER to change password.
+
+- name: Change Oracle user password
+  shell: |
+    sqlplus -S / as sysdba <<EOF
+    ALTER USER {{ rotation_context.username }} IDENTIFIED BY "{{ rotation_context.staging_password }}";
+    EXIT;
+    EOF
+  delegate_to: "{{ target_host }}"
+  become: true
+  become_user: "{{ hostvars[target_host].ebs_owner | default('oracle') }}"
+  no_log: true
+  register: _db_apply
+  failed_when: "'ORA-' in _db_apply.stdout or _db_apply.rc != 0"

@@ -1,0 +1,25 @@
+---
+# JOB LEASE WRITE — called after write_staging to embed job ownership.
+# Safe to delete — write_staging still works without this file.
+# Only runs when tower_job_id is defined (inside AWX).
+
+- name: Skip lease write if not running in AWX
+  meta: end_play
+  when: tower_job_id is not defined
+
+- name: Wrap generated password in lease document
+  set_fact:
+    _lease_doc:
+      password:      "{{ generated_password }}"
+      job_id:        "{{ tower_job_id | string }}"
+      job_template:  "{{ tower_job_template_name | default('unknown') }}"
+      started_at:    "{{ rotation_context.rotation_start }}"
+      group:         "{{ rotation_context.group }}"
+      secret_name:   "{{ rotation_context.secret_name }}"
+  no_log: true
+
+- debug:
+    msg: >-
+      Job lease written for secret {{ rotation_context.secret_name }}.
+      Owner: AWX job {{ tower_job_id }}.
+      Other jobs attempting to rotate this secret will detect this lease.

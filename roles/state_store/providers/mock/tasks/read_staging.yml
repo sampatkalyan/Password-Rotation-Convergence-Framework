@@ -1,0 +1,16 @@
+---
+# MOCK: read_staging — simulates no staging password on first run (fresh run).
+# Set _mock_staging_exists: true to simulate a rotation already in progress.
+
+- name: "[MOCK] Set staging password (null = fresh run)"
+  set_fact:
+    rotation_context: "{{ rotation_context | combine({
+      'staging_password': None if not (_mock_staging_exists | default(false) | bool)
+                          else 'MockStaging@Pass1'
+    }) }}"
+  no_log: true
+
+- debug:
+    msg: >-
+      [MOCK] read_staging — secret_id={{ rotation_context.secret_id }}
+      — staging={{ 'in_progress' if rotation_context.staging_password else 'null (fresh run)' }}

@@ -1,0 +1,21 @@
+---
+# DB strategy verify_apply — confirm new password works.
+# Output: apply_verified (bool)
+
+- name: Test connection with new password
+  shell: |
+    sqlplus -S {{ rotation_context.username }}/"{{ rotation_context.staging_password }}"@{{ hostvars[target_host].oracle_sid | default('ORCL') }} <<'EOF'
+    SET PAGESIZE 0 FEEDBACK OFF
+    SELECT 1 FROM dual;
+    EXIT;
+    EOF
+  delegate_to: "{{ target_host }}"
+  become: true
+  become_user: "{{ hostvars[target_host].ebs_owner | default('oracle') }}"
+  register: _verify
+  failed_when: false
+  no_log: true
+
+- name: Set apply_verified
+  set_fact:
+    apply_verified: "{{ _verify.rc == 0 and 'ORA-' not in _verify.stdout }}"

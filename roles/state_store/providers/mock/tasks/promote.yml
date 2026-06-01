@@ -1,0 +1,14 @@
+---
+# MOCK: promote — simulates promoting staging to live.
+# In production this writes staging_password to the live SS password field.
+# Called only when all hosts have final_state = converged.
+
+- name: "[MOCK] Promote staging to live (mock)"
+  set_fact:
+    promote_success: true
+  no_log: true
+
+- debug:
+    msg: >-
+      [MOCK] promote — secret_id={{ rotation_context.secret_id }}
+      — staging promoted to live (mock — no SS write)

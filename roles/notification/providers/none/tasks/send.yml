@@ -1,0 +1,6 @@
+---
+# No-op notification provider — suppresses all notifications.
+
+- name: No-op notification
+  set_fact:
+    notification_sent: false

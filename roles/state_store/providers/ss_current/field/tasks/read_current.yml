@@ -1,0 +1,17 @@
+---
+# Read current (live) password from the primary SS secret.
+
+- name: Fetch current password from SS
+  include_tasks: >-
+    ../../../../ss_connector/providers/{{ ss_provider }}/tasks/get_password.yml
+  vars:
+    _secret_id: "{{ rotation_context.secret_id }}"
+
+- name: Update rotation_context with current password
+  set_fact:
+    rotation_context: "{{ rotation_context | combine({
+      'current_password': ss_fetched_password,
+      'ss_field_id': ss_field_id,
+      'ss_item_id':  ss_item_id
+    }) }}"
+  no_log: true

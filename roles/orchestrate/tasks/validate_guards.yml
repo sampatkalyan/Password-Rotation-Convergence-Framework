@@ -1,0 +1,77 @@
+---
+# Startup validation guards — two hard rules enforced in code.
+# All other config guidelines are documented recommendations only.
+
+- name: Hard Rule 1 — Validate limit contains only group names
+  fail:
+    msg: >-
+      '{{ item }}' in --limit is not a known inventory group.
+      Only group names are accepted. Hostnames are not supported.
+      Known groups: {{ groups.keys()
+                       | reject('equalto', 'all')
+                       | reject('equalto', 'ungrouped')
+                       | list | sort | join(', ') }}
+  loop: "{{ target_groups }}"
+  when: item not in groups
+
+- name: Hard Rule 2 — Validate namespaced group config exists
+  fail:
+    msg: >-
+      Group '{{ item }}' has no namespaced config variable.
+      Expected variable: {{ item }}_config
+      in inventory/group_vars/{{ item }}.yml
+      Flat group vars cause silent variable collision when a host
+      belongs to multiple groups. Use the namespaced pattern.
+  loop: "{{ target_groups }}"
+  when: vars[item + '_config'] is not defined
+
+- name: Validate no duplicate secret_ids across groups (build check list)
+  set_fact:
+    _all_secret_ids: >-
+      {{ target_groups
+         | map('extract', vars, [item + '_config', 'users'])
+         | flatten
+         | selectattr('secret_id', 'defined')
+         | map(attribute='secret_id')
+         | list }}
+  loop: "{{ target_groups }}"
+  loop_control:
+    loop_var: item
+
+- name: Validate no duplicate secret_ids across groups
+  vars:
+    _all_ids: >-
+      {{ target_groups
+         | map('regex_replace', '^(.*)$', '\1_config')
+         | map('extract', vars)
+         | selectattr('users', 'defined')
+         | map(attribute='users')
+         | flatten
+         | map(attribute='secret_id')
+         | list }}
+    _unique_ids: "{{ _all_ids | unique | list }}"
+    _dupes: "{{ _all_ids | difference(_unique_ids) | unique | list }}"
+  fail:
+    msg: >-
+      Secret IDs {{ _dupes }} appear in more than one group.
+      Rotating the same secret twice in one run risks account lockout.
+      Run each group in a separate job, or consolidate into one group.
+  when: _dupes | length > 0
+
+- name: Validate state store source + mechanism combinations
+  vars:
+    _group_config: "{{ vars[item + '_config'] }}"
+    _source: >-
+      {{ _group_config.state_store.source
+         | default(state_store.source) }}
+    _mechanism: >-
+      {{ _group_config.state_store.mechanism
+         | default(state_store.mechanism) }}
+    _valid: "{{ valid_state_store_combinations[_source] | default([]) }}"
+  fail:
+    msg: >-
+      Invalid state_store combination for group '{{ item }}':
+      source='{{ _source }}' mechanism='{{ _mechanism }}'
+      Valid combinations: {{ valid_state_store_combinations }}
+  loop: "{{ target_groups }}"
+  when: _mechanism not in _valid

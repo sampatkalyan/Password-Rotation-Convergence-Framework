@@ -1,0 +1,30 @@
+---
+# Run full rotation lifecycle for one group.
+# group_name is set by the caller loop.
+
+- name: Load group config
+  set_fact:
+    group_config: "{{ vars[group_name + '_config'] }}"
+
+- name: Load group users
+  set_fact:
+    group_users: "{{ group_config.users | default([]) }}"
+
+- name: Initialise group run results
+  set_fact:
+    group_run_results: []
+
+- name: Run rotation for each user item in group
+  include_tasks: run_rotation_item.yml
+  loop: "{{ group_users }}"
+  loop_control:
+    loop_var: rotation_user_item
+
+- name: Send group-level notification if configured
+  include_tasks: "../../notification/tasks/main.yml"
+  vars:
+    notify_trigger_level: group
+  when: >-
+    (rotation_user_item.notification.trigger
+     | default(group_config.notification.trigger
+     | default(notification.trigger))) == 'group'

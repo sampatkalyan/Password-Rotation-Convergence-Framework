@@ -1,0 +1,15 @@
+---
+# WebLogic strategy — preflight
+# Implement using WLST for credential management.
+# Required source_secrets: apps_password
+# See LLD Section 4.4 for interface contract.
+#
+# Required host vars (declare in inventory/group_vars/Cen_NonProd_WLS.yml):
+#   wls_domain_home: /u01/oracle/domains/base_domain
+#   wls_admin_url:   t3://hostname:7001
+#
+# Execution environment dependency: WLST must be available at
+#   $WL_HOME/common/bin/wlst.sh
+
+- fail:
+    msg: "WebLogic preflight not yet implemented. See LLD Section 4.4."

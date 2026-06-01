@@ -1,0 +1,163 @@
+---
+# Full lifecycle for one rotation_item (one secret_id).
+# Resolves all per-item config via four-level fallback chain.
+
+- name: Resolve item config
+  set_fact:
+    item_strategy:    "{{ rotation_user_item.type
+                          | default(group_config.rotation_strategy
+                          | default('os')) }}"
+    item_ss_provider: "{{ rotation_user_item.ss_connector
+                          | default(ss_provider) }}"
+    item_state_source: "{{ rotation_user_item.state_store.source
+                           | default(group_config.state_store.source
+                           | default(state_store.source)) }}"
+    item_state_mechanism: "{{ rotation_user_item.state_store.mechanism
+                               | default(group_config.state_store.mechanism
+                               | default(state_store.mechanism)) }}"
+    # Resolved state store path — mock uses flat structure, others use source/mechanism
+    item_state_store_path: >-
+      {{ 'mock'
+         if (rotation_user_item.state_store.source | default(state_store.source)) == 'mock'
+         else (rotation_user_item.state_store.source | default(state_store.source))
+              + '/' +
+              (rotation_user_item.state_store.mechanism | default(state_store.mechanism)) }}"
+    item_state_field_name: "{{ rotation_user_item.state_store.field_name
+                                | default(group_config.state_store.field_name
+                                | default(state_store.field_name
+                                | default('staging_password'))) }}"
+    item_generator: "{{ rotation_user_item.generator
+                        | default(group_config.password_policy.generator_engine
+                        | default(password_generator_engine)) }}"
+    item_policy: "{{ group_config.password_policy
+                     | default(password_policy) }}"
+    item_source_secrets: "{{ rotation_user_item.source_secrets | default({}) }}"
+    item_secret_id: "{{ rotation_user_item.secret_id }}"
+    item_secret_name: "{{ rotation_user_item.secret_name }}"
+    item_username: "{{ rotation_user_item.username }}"
+    item_hosts: "{{ groups[group_name] }}"
+    item_fork_count: "{{ rotation_user_item.parallel.fork_count
+                         | default(group_config.parallel.fork_count
+                         | default(parallel.fork_count | default(5))) }}"
+
+- name: Initialise rotation_context for this item
+  set_fact:
+    rotation_context:
+      secret_id:          "{{ item_secret_id }}"
+      secret_name:        "{{ item_secret_name }}"
+      username:           "{{ item_username }}"
+      group:              "{{ group_name }}"
+      hosts:              "{{ item_hosts }}"
+      strategy:           "{{ item_strategy }}"
+      state_source:       "{{ item_state_source }}"
+      state_mechanism:    "{{ item_state_mechanism }}"
+      state_field_name:   "{{ item_state_field_name }}"
+      generator:          "{{ item_generator }}"
+      policy:             "{{ item_policy }}"
+      source_secrets:     "{{ item_source_secrets }}"
+      current_password:   null
+      staging_password:   null
+      in_progress:        false
+      source_passwords:   {}
+      host_results:       []
+      rotation_start:     "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
+      all_converged:      false
+      promoted:           false
+
+- name: Load strategy parallel defaults (AWX-safe)
+  include_tasks: load_strategy_defaults.yml
+
+- name: Resolve parallel config for this item
+  set_fact:
+    item_parallel_apply: >-
+      {{ rotation_user_item.parallel.apply.enabled
+         | default(group_config.parallel.apply.enabled
+         | default(strategy_parallel_defaults.apply.enabled
+         | default(parallel.apply.enabled | default(true)))) }}
+    item_parallel_post_datasource: >-
+      {{ rotation_user_item.parallel.post.datasource_update
+         | default(group_config.parallel.post.datasource_update
+         | default(strategy_parallel_defaults.post.datasource_update
+         | default(parallel.post.datasource_update | default(true)))) }}
+    item_parallel_post_autoconfig: >-
+      {{ rotation_user_item.parallel.post.autoconfig
+         | default(group_config.parallel.post.autoconfig
+         | default(strategy_parallel_defaults.post.autoconfig
+         | default(parallel.post.autoconfig | default(false)))) }}
+    item_parallel_post_bounce: >-
+      {{ rotation_user_item.parallel.post.server_bounce
+         | default(group_config.parallel.post.server_bounce
+         | default(strategy_parallel_defaults.post.server_bounce
+         | default(parallel.post.server_bounce | default(true)))) }}
+
+# Phase 1 — Read state and fetch source secrets
+- name: Phase 1 — Read current password from state store
+  include_tasks: "../../state_store/providers/{{ item_state_store_path }}/tasks/read_current.yml"
+
+- name: Phase 1 — Read staging password from state store
+  include_tasks: "../../state_store/providers/{{ item_state_store_path }}/tasks/read_staging.yml"
+
+- name: Phase 1 — Check rotation in progress
+  include_tasks: "../../state_store/providers/{{ item_state_store_path }}/tasks/rotation_in_progress.yml"
+
+- name: Phase 1 — Fetch source secrets (read-only, required by strategy)
+  include_tasks: fetch_source_secrets.yml
+  when: rotation_context.source_secrets | length > 0
+
+# Phase 2 — Generate and commit intent (fresh run only)
+- name: Phase 2 — Generate new password (fresh run only)
+  include_tasks: >-
+    ../../password_generator/engines/{{ item_generator }}/tasks/generate.yml
+  when: rotation_context.staging_password is none
+
+- name: Phase 2 — Validate generated password against policy
+  include_tasks: validate_policy.yml
+  when: rotation_context.staging_password is none
+
+- name: Phase 2 — Commit intent to state store (SS update FIRST)
+  include_tasks: "../../state_store/providers/{{ item_state_store_path }}/tasks/write_staging.yml"
+  when: rotation_context.staging_password is none
+
+- name: Phase 2 — Update rotation_context with staging password
+  set_fact:
+    rotation_context: "{{ rotation_context | combine({'staging_password': generated_password}) }}"
+  when: rotation_context.staging_password is none and generated_password is defined
+
+# Phase 3-6 — Per-host phases (preflight, detect, apply, post)
+- name: Phase 3-6 — Run per-host rotation phases
+  include_tasks: run_host_phases.yml
+  loop: "{{ rotation_context.hosts }}"
+  loop_control:
+    loop_var: target_host
+
+# Phase 7 — Promote if all hosts converged
+- name: Phase 7 — Check if all hosts converged
+  set_fact:
+    rotation_context: >-
+      {{ rotation_context | combine({
+           'all_converged': (rotation_context.host_results
+             | selectattr('final_state', 'equalto', 'converged')
+             | list | length) == (rotation_context.hosts | length)
+         }) }}
+
+- name: Phase 7 — Promote staging to live in SS
+  include_tasks: "../../state_store/providers/{{ item_state_store_path }}/tasks/promote.yml"
+  when: rotation_context.all_converged | bool
+
+- name: Phase 7 — Clear staging after successful promote
+  include_tasks: "../../state_store/providers/{{ item_state_store_path }}/tasks/clear_staging.yml"
+  when: rotation_context.all_converged | bool and promote_success | default(false) | bool
+
+# Phase 8 — Report and notify
+- name: Phase 8 — Add item results to group results
+  set_fact:
+    group_run_results: "{{ group_run_results + [rotation_context] }}"
+
+- name: Phase 8 — Send item-level notification if configured
+  include_tasks: "../../notification/tasks/main.yml"
+  vars:
+    notify_trigger_level: item
+  when: >-
+    (rotation_user_item.notification.trigger
+     | default(group_config.notification.trigger
+     | default(notification.trigger))) == 'item'

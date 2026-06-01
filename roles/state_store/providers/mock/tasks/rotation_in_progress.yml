@@ -1,0 +1,14 @@
+---
+# MOCK: rotation_in_progress — checks if staging is populated.
+# In production this reads the staging field from SS.
+# No locking check in mock — single-job assumption.
+
+- name: "[MOCK] Check rotation_in_progress"
+  set_fact:
+    rotation_context: "{{ rotation_context | combine({
+      'in_progress': rotation_context.staging_password is not none
+                     and rotation_context.staging_password | length > 0
+    }) }}"
+
+- debug:
+    msg: "[MOCK] rotation_in_progress={{ rotation_context.in_progress }}"

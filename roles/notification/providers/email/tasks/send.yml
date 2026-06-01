@@ -1,0 +1,25 @@
+---
+# Email notification provider.
+# Requires AWX credential: smtp_server, smtp_port, email_sender
+# failed_when: false — NEVER fail the rotation on notification failure.
+
+- name: Send email notification
+  mail:
+    host:    "{{ smtp_server | default('localhost') }}"
+    port:    "{{ smtp_port | default(25) }}"
+    from:    "{{ email_sender | default('ansible@localhost') }}"
+    to:      "{{ notification_payload.recipients | join(',') }}"
+    subject: "{{ notification_payload.subject }}"
+    body:    "{{ lookup('template', role_path + '/templates/email.html.j2') }}"
+    subtype: html
+  delegate_to: localhost
+  failed_when: false
+  register: _email_result
+
+- name: Set notification_sent
+  set_fact:
+    notification_sent: "{{ _email_result is not failed }}"
+
+- name: Log email result
+  debug:
+    msg: "Notification email {{ 'sent' if notification_sent | bool else 'failed (non-fatal)' }} to {{ notification_payload.recipients | join(', ') }}"

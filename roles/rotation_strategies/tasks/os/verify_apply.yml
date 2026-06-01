@@ -1,0 +1,18 @@
+---
+# OS strategy verify_apply — confirm new password works via SSH.
+# Output: apply_verified (bool)
+
+- name: Verify new password works
+  command: echo "verify"
+  delegate_to: "{{ target_host }}"
+  vars:
+    ansible_user: "{{ rotation_context.username }}"
+    ansible_password: "{{ rotation_context.staging_password }}"
+    ansible_become: false
+  register: _verify
+  failed_when: false
+  no_log: true
+
+- name: Set apply_verified
+  set_fact:
+    apply_verified: "{{ _verify.rc == 0 }}"

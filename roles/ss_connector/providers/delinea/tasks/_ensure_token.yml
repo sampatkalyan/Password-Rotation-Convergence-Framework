@@ -1,0 +1,81 @@
+---
+# Called internally before every SS API operation.
+# Handles all three auth modes:
+#   token          — calls generate-token endpoint with current token
+#   credential_reauth — re-authenticates with username + password
+#   refresh_token  — uses refresh_token, falls back to credential_reauth
+
+- name: Acquire token refresh lock (fork-safe)
+  command: >
+    python3 -c "
+import fcntl, sys, os
+f = open('/tmp/.ss_token_refresh_lock', 'w')
+fcntl.flock(f, fcntl.LOCK_EX)
+sys.stdout.write('locked')
+"
+  delegate_to: localhost
+  changed_when: false
+  no_log: true
+
+- name: Calculate token age in seconds
+  set_fact:
+    _token_age: >-
+      {{ ((now(utc=true) | to_datetime) -
+          (ss_token_acquired_at | to_datetime('%Y-%m-%dT%H:%M:%SZ')))
+         .total_seconds() | int }}
+  no_log: true
+
+- name: "[token mode] Refresh using generate-token endpoint"
+  block:
+    - name: Call generate-token with current token
+      uri:
+        url: "{{ secret_server_base_url }}/api/v1/api-token/generate-token"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ ss_token }}"
+          Content-Type: application/json
+        body_format: json
+        body: {}
+        status_code: [200]
+        validate_certs: true
+      register: _gen_token_response
+      delegate_to: localhost
+      no_log: true
+
+    - name: Update token from generate-token response
+      set_fact:
+        ss_token:             "{{ _gen_token_response.json.token
+                                  | default(_gen_token_response.json.accessToken)
+                                  | default(_gen_token_response.json.access_token) }}"
+        ss_token_acquired_at: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
+      no_log: true
+  when:
+    - ss_auth_mode == 'token'
+    - _token_age | int >= (ss_token_expiry_seconds | int - 120)
+
+- name: "[refresh_token mode] Refresh using refresh token"
+  include_tasks: _refresh_token.yml
+  when:
+    - ss_auth_mode == 'refresh_token'
+    - ss_refresh_token | default('') != ''
+    - _token_age | int >= (ss_token_expiry_seconds | int - 120)
+
+- name: "[credential_reauth mode] Re-authenticate with credentials"
+  include_tasks: _reauth.yml
+  when:
+    - ss_auth_mode == 'credential_reauth'
+    - _token_age | int >= (ss_token_expiry_seconds | int - 120)
+
+- name: "[refresh_token mode fallback] Re-auth if no refresh token"
+  include_tasks: _reauth.yml
+  when:
+    - ss_auth_mode == 'refresh_token'
+    - ss_refresh_token | default('') == ''
+    - _token_age | int >= (ss_token_expiry_seconds | int - 120)
+
+- name: Release token refresh lock
+  file:
+    path: /tmp/.ss_token_refresh_lock
+    state: absent
+  delegate_to: localhost
+  failed_when: false

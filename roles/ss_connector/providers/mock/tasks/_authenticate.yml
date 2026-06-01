@@ -1,0 +1,8 @@
+---
+- name: Mock authentication
+  set_fact:
+    ss_token:             "mock_token_{{ ansible_date_time.epoch }}"
+    ss_refresh_token:     "mock_refresh_token"
+    ss_token_acquired_at: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
+  no_log: true
+- debug: msg="[MOCK] Authenticated to mock SS provider"

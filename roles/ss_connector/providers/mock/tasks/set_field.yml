@@ -1,0 +1,6 @@
+---
+- name: Mock set field
+  set_fact:
+    ss_field_set_success: true
+  no_log: true
+- debug: msg="[MOCK] set_field {{ _field_name }} for secret_id={{ _secret_id }}"

@@ -1,0 +1,11 @@
+---
+# MOCK: clear_staging — simulates clearing the staging field.
+# In production this clears the staging_password custom field on the SS secret.
+
+- name: "[MOCK] Clear staging field (mock)"
+  set_fact:
+    ss_field_set_success: true
+  no_log: true
+
+- debug:
+    msg: "[MOCK] clear_staging — secret_id={{ rotation_context.secret_id }} — cleared (mock)"

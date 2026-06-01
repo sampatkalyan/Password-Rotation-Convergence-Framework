@@ -1,0 +1,15 @@
+---
+# MOCK: read_current — returns a hardcoded mock current password.
+# In production (ss_current/field) this fetches from SS via the connector.
+
+- name: "[MOCK] Set current password"
+  set_fact:
+    rotation_context: "{{ rotation_context | combine({
+      'current_password': 'MockCurrent@Pass1',
+      'ss_field_id': 'mock_field_id',
+      'ss_item_id':  'mock_item_id'
+    }) }}"
+  no_log: true
+
+- debug:
+    msg: "[MOCK] read_current — secret_id={{ rotation_context.secret_id }} — password set to mock value"

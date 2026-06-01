@@ -1,0 +1,35 @@
+---
+# APPS strategy preflight — check APPS account and source secrets availability.
+# Requires source_secrets: system_password, weblogic_admin_password
+# Output: preflight_result
+
+- name: Verify source secrets are available
+  fail:
+    msg: >-
+      APPS strategy requires source_secrets.system_password and
+      source_secrets.weblogic_admin_password to be defined in inventory.
+      These are needed by FNDCPASS and txkManageDBConnectionPool.pl.
+  when: >-
+    rotation_context.source_passwords.system_password is not defined or
+    rotation_context.source_passwords.system_password | length == 0
+
+- name: Check APPS user status
+  shell: |
+    . {{ hostvars[target_host].EBS_ENV_FILE }} apps/{{ rotation_context.current_password }}
+    sqlplus -S apps/"{{ rotation_context.current_password }}" <<'EOF'
+    SET PAGESIZE 0 FEEDBACK OFF
+    SELECT user_name FROM fnd_user WHERE user_name = 'APPSADMIN' AND rownum = 1;
+    EXIT;
+    EOF
+  delegate_to: "{{ target_host }}"
+  become: true
+  become_user: "{{ hostvars[target_host].ebs_owner | default('oracle') }}"
+  register: _apps_preflight
+  failed_when: false
+  no_log: true
+
+- name: Set preflight result
+  set_fact:
+    preflight_result: >-
+      {{ 'unreachable' if _apps_preflight.rc == 255
+         else 'feasible' }}

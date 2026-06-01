@@ -1,0 +1,14 @@
+---
+# Random password generator — cryptographically random, validated against policy.
+# Output: generated_password
+
+- name: Generate random password
+  set_fact:
+    generated_password: >-
+      {{ lookup('password',
+           '/dev/null
+            length=' + (item_policy.max_length | string) + '
+            chars=ascii_letters,digits' +
+            (',punctuation' if item_policy.require_special | default(false) | bool else ''))
+      }}
+  no_log: true

@@ -1,0 +1,18 @@
+---
+# OS strategy preflight — check account status before attempting rotation.
+# Output: preflight_result (feasible | account_locked | account_expired | unreachable)
+
+- name: Check OS account status
+  command: "passwd -S {{ rotation_context.username }}"
+  register: _passwd_status
+  delegate_to: "{{ target_host }}"
+  become: true
+  failed_when: false
+  no_log: true
+
+- name: Set preflight result
+  set_fact:
+    preflight_result: >-
+      {{ 'unreachable' if _passwd_status.rc == 255
+         else 'account_locked' if _passwd_status.stdout is search(' L ')
+         else 'feasible' }}

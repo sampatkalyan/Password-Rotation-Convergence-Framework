@@ -1,0 +1,39 @@
+---
+# DB strategy detect_state — test connection with staging then current password.
+# Output: detected_state
+
+- name: Test connection with staging password
+  shell: |
+    sqlplus -S {{ rotation_context.username }}/{{ rotation_context.staging_password }}@{{ hostvars[target_host].oracle_sid | default('ORCL') }} <<'EOF'
+    SET PAGESIZE 0 FEEDBACK OFF
+    SELECT 1 FROM dual;
+    EXIT;
+    EOF
+  delegate_to: "{{ target_host }}"
+  become: true
+  become_user: "{{ hostvars[target_host].ebs_owner | default('oracle') }}"
+  register: _staging_test
+  failed_when: false
+  no_log: true
+
+- name: Test connection with current password
+  shell: |
+    sqlplus -S {{ rotation_context.username }}/{{ rotation_context.current_password }}@{{ hostvars[target_host].oracle_sid | default('ORCL') }} <<'EOF'
+    SET PAGESIZE 0 FEEDBACK OFF
+    SELECT 1 FROM dual;
+    EXIT;
+    EOF
+  delegate_to: "{{ target_host }}"
+  become: true
+  become_user: "{{ hostvars[target_host].ebs_owner | default('oracle') }}"
+  register: _current_test
+  failed_when: false
+  no_log: true
+  when: _staging_test.rc != 0
+
+- name: Set detected state
+  set_fact:
+    detected_state: >-
+      {{ 'converged'    if _staging_test.rc == 0 and 'ORA-' not in _staging_test.stdout
+         else 'needs_apply' if (_current_test.rc | default(1) == 0 and 'ORA-' not in _current_test.stdout | default(''))
+         else 'drift' }}

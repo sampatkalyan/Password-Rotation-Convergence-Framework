@@ -1,18 +1,50 @@
 ---
 # ── Secret Server Connector ───────────────────────────────────────────────────
-ss_provider: delinea                    # delinea | cyberark | hashicorp | mock
+ss_provider: delinea                    # delinea | mock
 secret_server_base_url: "https://centroid.secretservercloud.com"
 
-# ── Token Lifecycle ───────────────────────────────────────────────────────────
-ss_auth_mode: refresh_token             # refresh_token | credential_reauth
+# ── Authentication Mode ───────────────────────────────────────────────────────
+# Three options for Delinea Secret Server:
+#
+# Option 1 (NOW): token
+#   Pass ss_token_value via AWX custom credential or extra var.
+#   The generate-token endpoint refreshes it every ~18 minutes.
+#   Set: ss_auth_mode: token
+#        ss_token_value: "{{ your_token }}"  ← injected by AWX credential
+#
+# Option 2 (when service account approved): credential_reauth
+#   AWX machine credential provides ss_username and ss_password.
+#   Full re-authentication on each token refresh.
+#   Set: ss_auth_mode: credential_reauth
+#
+# Option 3 (cleanest long-term): refresh_token
+#   Initial auth with credentials, then refresh_token for all refreshes.
+#   Requires SS Admin > Config > General > Enable Refresh Tokens = true.
+#   Set: ss_auth_mode: refresh_token
+
+ss_auth_mode: token                     # token | credential_reauth | refresh_token
 ss_token_expiry_seconds: 1200           # 20 minutes — match SS admin config
-# ss_username and ss_password injected by AWX machine credential — never set here
+                                        # ss_token_value injected by AWX credential
+                                        # ss_username, ss_password injected by AWX machine credential
 
 # ── State Store ───────────────────────────────────────────────────────────────
+# State store — controls where current + staging passwords are held during rotation.
+# For now: mock (in-memory, no SS dependency, single-job only, no locking).
+# Production: switch to ss_current/field once SS custom field is confirmed.
+#
+# Locking notes:
+#   mock         — NO locking. Single-job only. Development/testing only.
+#   ss_current/field — SS checkout/checkin as mutex (implement when permissions confirmed).
+#   ss_secondary/secret — SS checkout/checkin on staging secret.
+#   vault/kv     — Vault CAS (check-and-set) for atomic write_staging.
+#   redis/kv     — Redis SETNX as distributed lock in write_staging.
+#
+# Switch to production: change source to ss_current, mechanism to field.
+# Confirm staging_password custom field exists on SS secrets before switching.
 state_store:
-  source:     ss_current                # ss_current | ss_secondary | vault | redis | gpg_file
-  mechanism:  field                     # field | history | secret | kv
-  field_name: staging_password          # custom field name on SS secret
+  source:     mock                      # mock | ss_current | ss_secondary | vault | redis | gpg_file
+  mechanism:  mock                      # mock | field | history | secret | kv
+  field_name: staging_password          # custom field name — used when mechanism: field
 
 # ── Password Generator ────────────────────────────────────────────────────────
 password_generator_engine: random       # random | diceware | human_provided | policy_derived
@@ -25,7 +57,7 @@ password_policy:
   require_lower:    true
   require_digit:    true
   require_special:  true
-  excluded_chars:   ""'\\` "
+  excluded_chars:   "\"'\\` "
   max_retries:      3
 
 # ── Parallel Execution ────────────────────────────────────────────────────────
@@ -43,13 +75,15 @@ parallel:
 notification_strategy: email            # email | slack | webhook | none
 notification:
   trigger: run                          # run | group | item | none
-  recipients: []                        # set per group or globally
+  recipients: []
   on:
     success: false
     failure: true
     drift:   true
 
 # ── Drift Report ──────────────────────────────────────────────────────────────
+# For AWX: use a path mounted from the controller, or set to /tmp and rely
+# on notification for output (container will be destroyed after job ends).
 report_output_path: "/tmp/rotation_reports"
 
 # ── Valid state store combinations (used by startup guard) ────────────────────
@@ -59,3 +93,22 @@ valid_state_store_combinations:
   vault:        [kv]
   redis:        [kv]
   gpg_file:     [kv]
+
+# ── AWX / OLAM Job Lease (optional — delete job_lease_*.yml to disable) ───────
+# Prevents race conditions by storing job ownership in the staging field.
+# Uses username/password auth to AWX API — stored as AWX custom credential.
+# awx_username and awx_password injected by AWX credential — never set here.
+#
+# To remove entirely: delete roles/state_store/providers/*/tasks/job_lease_*.yml
+# Everything else works without these files.
+ss_job_lease:
+  enabled: false                        # toggle — false until AWX credential configured
+  awx_base_url: "https://olam.example.com"
+  stale_threshold_hours: 24
+  awx_api_auth_mode: username_password  # username_password | token
+  # username_password: awx_username + awx_password injected by AWX custom credential
+  # token:             awx_api_token (Personal Access Token) injected by AWX custom credential
+  # See awx/README_AWX_SETUP.md for credential setup instructions
+
+# Config for history provider staleness guard
+ss_history_max_age_hours: 48

@@ -1,0 +1,28 @@
+---
+# Promote staging password to the live password field.
+# Called only when ALL hosts have final_state = converged.
+
+- name: Ensure token is valid before promote
+  include_tasks: >-
+    ../../../../ss_connector/providers/{{ ss_provider }}/tasks/_ensure_token.yml
+
+- name: Promote staging to live password field
+  include_tasks: >-
+    ../../../../ss_connector/providers/{{ ss_provider }}/tasks/set_password.yml
+  vars:
+    _secret_id:    "{{ rotation_context.secret_id }}"
+    _new_password: "{{ rotation_context.staging_password }}"
+
+- name: Set promote result
+  set_fact:
+    promote_success: "{{ ss_update_success | bool }}"
+
+- name: Warn if promote failed
+  debug:
+    msg: >-
+      WARNING: Promote failed for secret {{ rotation_context.secret_name }}.
+      Error: {{ ss_update_error }}
+      Staging password remains in custom field.
+      All hosts are converged with staging password.
+      Next run will re-attempt promote.
+  when: not promote_success | bool

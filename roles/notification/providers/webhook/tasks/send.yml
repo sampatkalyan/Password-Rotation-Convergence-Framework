@@ -1,0 +1,18 @@
+---
+# Generic webhook provider — POSTs notification_payload as JSON.
+# Requires: notification_webhook_url in group_vars or AWX credential.
+
+- name: POST notification payload to webhook
+  uri:
+    url:         "{{ notification_webhook_url }}"
+    method:      POST
+    body_format: json
+    body:        "{{ notification_payload }}"
+    validate_certs: true
+  delegate_to: localhost
+  failed_when: false
+  register: _webhook_result
+
+- name: Set notification_sent
+  set_fact:
+    notification_sent: "{{ _webhook_result.status | default(0) in [200, 201, 202, 204] }}"

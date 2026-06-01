@@ -1,0 +1,10 @@
+---
+# OS strategy apply — change the OS user password via chpasswd.
+
+- name: Change OS user password
+  shell: "echo '{{ rotation_context.username }}:{{ rotation_context.staging_password }}' | chpasswd"
+  delegate_to: "{{ target_host }}"
+  become: true
+  no_log: true
+  register: _apply_result
+  failed_when: _apply_result.rc != 0

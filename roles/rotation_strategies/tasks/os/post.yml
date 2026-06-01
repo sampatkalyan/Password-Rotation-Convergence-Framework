@@ -1,0 +1,18 @@
+---
+# OS strategy post — restart dependent services.
+# Idempotency: check service uptime against rotation_start before bouncing.
+
+- name: Get list of dependent services
+  set_fact:
+    _dependent_services: "{{ hostvars[target_host].dependent_services | default([]) }}"
+
+- name: Restart dependent services
+  service:
+    name:  "{{ _svc }}"
+    state: restarted
+  loop: "{{ _dependent_services }}"
+  loop_control:
+    loop_var: _svc
+  delegate_to: "{{ target_host }}"
+  become: true
+  when: _dependent_services | length > 0

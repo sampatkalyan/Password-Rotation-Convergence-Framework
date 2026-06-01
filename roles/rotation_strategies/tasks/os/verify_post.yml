@@ -1,0 +1,23 @@
+---
+# OS strategy verify_post — confirm services are running after post.
+# Output: post_verified (bool)
+
+- name: Get list of dependent services
+  set_fact:
+    _dependent_services: "{{ hostvars[target_host].dependent_services | default([]) }}"
+
+- name: Check all dependent services are running
+  service_facts:
+  delegate_to: "{{ target_host }}"
+  become: true
+  when: _dependent_services | length > 0
+
+- name: Set post_verified
+  set_fact:
+    post_verified: >-
+      {{ true if _dependent_services | length == 0
+         else _dependent_services
+              | map('extract', ansible_facts.services, ['state'])
+              | list
+              | select('equalto', 'running')
+              | list | length == _dependent_services | length }}

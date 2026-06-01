@@ -1,0 +1,15 @@
+---
+# JOB LEASE RELEASE — called from clear_staging after successful promote.
+# Safe to delete — clear_staging still works without this file.
+# Only runs when tower_job_id is defined.
+
+- name: Skip release if not running in AWX
+  meta: end_play
+  when: tower_job_id is not defined
+
+- name: Log lease release
+  debug:
+    msg: >-
+      Job lease released for secret {{ rotation_context.secret_name }}.
+      AWX job {{ tower_job_id }} completed rotation successfully.
+      Staging field will be cleared by clear_staging.

@@ -1,0 +1,19 @@
+---
+# Human-provided password engine.
+# Operator passes new_password_override via AWX survey or extra-vars:
+#   -e "new_password_override=MyPassphrase123!"
+# The orchestration layer validates it against policy after this generates it.
+# Output: generated_password
+
+- name: Verify new_password_override was provided
+  fail:
+    msg: >-
+      Password generator engine is 'human_provided' but no password was supplied.
+      Pass the password via AWX survey field 'new_password_override'
+      or extra-vars: -e "new_password_override=YourPassword"
+  when: new_password_override is not defined or new_password_override | length == 0
+
+- name: Use operator-provided password
+  set_fact:
+    generated_password: "{{ new_password_override }}"
+  no_log: true

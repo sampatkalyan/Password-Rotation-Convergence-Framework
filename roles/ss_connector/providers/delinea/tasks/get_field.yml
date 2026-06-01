@@ -1,0 +1,24 @@
+---
+# Fetch a specific field from a secret by field name.
+# Requires: _secret_id, _field_name
+# Returns: ss_field_value
+
+- name: Ensure token is valid
+  include_tasks: _ensure_token.yml
+
+- name: Fetch field value
+  uri:
+    url: "{{ secret_server_base_url }}/api/v1/secrets/{{ _secret_id }}/fields/{{ _field_name }}"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ ss_token }}"
+    status_code: [200]
+    validate_certs: true
+  register: _field_response
+  delegate_to: localhost
+  no_log: true
+
+- name: Set field value
+  set_fact:
+    ss_field_value: "{{ _field_response.json.value | default('') }}"
+  no_log: true

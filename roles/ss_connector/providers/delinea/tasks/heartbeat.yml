@@ -1,0 +1,26 @@
+---
+# Lightweight SS ping — keeps token alive during long post/verify phases.
+# Called at the start of each per-host iteration in post phase.
+# failed_when: false — never fail the rotation on heartbeat failure.
+
+- name: Ensure token is valid
+  include_tasks: _ensure_token.yml
+
+- name: Ping SS to confirm token is live
+  uri:
+    url: "{{ secret_server_base_url }}/api/v1/version"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ ss_token }}"
+    status_code: [200, 204]
+    validate_certs: true
+  delegate_to: localhost
+  register: _heartbeat_result
+  failed_when: false
+
+- name: Warn if heartbeat failed
+  debug:
+    msg: >-
+      WARNING: SS heartbeat returned {{ _heartbeat_result.status }}.
+      Token may be stale. Next SS call will attempt refresh.
+  when: _heartbeat_result.status | default(0) not in [200, 204]
